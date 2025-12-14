@@ -40,11 +40,9 @@
             color: var(--reader-text);
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
             text-align: center;
-            /* Monospace numbers prevent jitter if we display stats, 
-               but for words, sans-serif is better for reading flow */
         }
 
-        /* Focus point helper - optional visual guide */
+        /* Focus point helper - visual guide */
         .focus-indicator {
             width: 20px;
             height: 4px;
@@ -65,6 +63,9 @@
 
         /* Smooth transitions */
         .btn { transition: all 0.2s ease; }
+        
+        /* Countdown styling override */
+        .countdown-mode { color: var(--highlight-color); }
     </style>
 </head>
 <body>
@@ -119,11 +120,6 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
     </div>
 
     <script>
-        /**
-         * SpeedReader Class
-         * Encapsulates state and logic for the RSVP (Rapid Serial Visual Presentation) reader.
-         * Designed to be easily adaptable to React hooks or Class components later.
-         */
         class SpeedReader {
             constructor() {
                 // DOM Elements
@@ -148,37 +144,28 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
                     currentIndex: 0,
                     wpm: 250,
                     isPlaying: false,
-                    intervalId: null
+                    intervalId: null,
+                    countdownTimeoutId: null // Stores countdown timer reference
                 };
 
                 this.init();
             }
 
             init() {
-                // Event Listeners
                 this.dom.btnStart.addEventListener('click', () => this.startSession());
                 this.dom.btnReset.addEventListener('click', () => this.resetSession());
                 this.dom.btnToggle.addEventListener('click', () => this.togglePlay());
                 
-                // Speed slider handling
                 this.dom.wpmSlider.addEventListener('input', (e) => {
-                    const speed = e.target.value;
-                    this.updateSpeed(speed);
+                    this.updateSpeed(e.target.value);
                 });
             }
 
-            /**
-             * Parse text into tokens, preserving punctuation attached to words.
-             */
             processText(text) {
                 if (!text || text.trim().length === 0) return [];
-                // Split by whitespace, filter out empty strings
                 return text.trim().split(/\s+/).filter(w => w.length > 0);
             }
 
-            /**
-             * Transition from Input Mode to Reader Mode
-             */
             startSession() {
                 const rawText = this.dom.textInput.value;
                 const words = this.processText(rawText);
@@ -188,26 +175,52 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
                     return;
                 }
 
-                // Initialize State
                 this.state.words = words;
                 this.state.currentIndex = 0;
-                this.state.isPlaying = true;
 
                 // Update UI Layout
                 this.dom.inputSection.classList.add('d-none');
                 this.dom.readerDisplay.classList.add('active');
                 this.dom.activeControls.classList.remove('d-none');
-                this.dom.btnToggle.textContent = "Pause";
+                
+                // Disable controls during countdown
+                this.dom.btnToggle.disabled = true; 
+                this.dom.btnToggle.textContent = "Wait...";
 
-                this.renderWord();
-                this.startTimer();
+                // Start Visual Countdown
+                this.runCountdown(2);
             }
 
             /**
-             * Transition from Reader Mode back to Input Mode
+             * Handles the 2-second countdown before reading starts
              */
+            runCountdown(seconds) {
+                this.dom.wordOutput.classList.add('countdown-mode'); // Optional color change
+                this.dom.wordOutput.textContent = seconds;
+
+                if (seconds > 0) {
+                    this.state.countdownTimeoutId = setTimeout(() => {
+                        this.runCountdown(seconds - 1);
+                    }, 1000); // 1 second interval
+                } else {
+                    // Countdown finished, start reading
+                    this.dom.wordOutput.classList.remove('countdown-mode');
+                    this.dom.btnToggle.disabled = false;
+                    this.dom.btnToggle.textContent = "Pause";
+                    this.state.isPlaying = true;
+                    this.renderWord(); // Show first word immediately
+                    this.startTimer(); // Begin WPM cycle
+                }
+            }
+
             resetSession() {
+                // Clear any running timers (interval or countdown)
                 this.stopTimer();
+                if (this.state.countdownTimeoutId) {
+                    clearTimeout(this.state.countdownTimeoutId);
+                    this.state.countdownTimeoutId = null;
+                }
+
                 this.state.isPlaying = false;
                 this.state.currentIndex = 0;
 
@@ -215,6 +228,7 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
                 this.dom.readerDisplay.classList.remove('active');
                 this.dom.activeControls.classList.add('d-none');
                 this.dom.inputSection.classList.remove('d-none');
+                this.dom.wordOutput.classList.remove('countdown-mode');
             }
 
             togglePlay() {
@@ -234,7 +248,6 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
 
             resume() {
                 if (this.state.currentIndex >= this.state.words.length) {
-                    // If finished, restart from beginning
                     this.state.currentIndex = 0;
                 }
                 this.state.isPlaying = true;
@@ -243,16 +256,9 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
                 this.dom.btnToggle.classList.replace('btn-success', 'btn-dark');
             }
 
-            /**
-             * Calculates interval in ms based on WPM.
-             * Formula: 60000ms / WPM
-             */
             startTimer() {
-                // Clear existing timer if any to avoid overlaps
                 this.stopTimer();
-
                 const intervalMs = 60000 / this.state.wpm;
-
                 this.state.intervalId = setInterval(() => {
                     this.nextWord();
                 }, intervalMs);
@@ -267,26 +273,21 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
 
             updateSpeed(newWpm) {
                 this.state.wpm = parseInt(newWpm);
-                
-                // Update text displays
                 this.dom.wpmDisplay.textContent = this.state.wpm;
                 this.dom.activeWpmDisplay.textContent = this.state.wpm;
 
-                // If currently playing, we need to restart the timer with the new speed
                 if (this.state.isPlaying) {
                     this.startTimer();
                 }
             }
 
             nextWord() {
-                // Check if we reached the end
                 if (this.state.currentIndex >= this.state.words.length - 1) {
                     this.pause();
                     this.dom.wordOutput.textContent = "Done!";
                     this.dom.btnToggle.textContent = "Restart";
                     return;
                 }
-
                 this.state.currentIndex++;
                 this.renderWord();
             }
@@ -294,14 +295,11 @@ The quick brown fox jumps over the lazy dog. Speed reading allows you to absorb 
             renderWord() {
                 const word = this.state.words[this.state.currentIndex];
                 this.dom.wordOutput.textContent = word;
-                
-                // Update Progress percentage
                 const progress = Math.round(((this.state.currentIndex + 1) / this.state.words.length) * 100);
                 this.dom.progressDisplay.textContent = `${progress}%`;
             }
         }
 
-        // Instantiate the application when DOM is ready
         document.addEventListener('DOMContentLoaded', () => {
             const app = new SpeedReader();
         });
